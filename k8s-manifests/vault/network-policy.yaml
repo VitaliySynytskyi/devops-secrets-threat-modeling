@@ -1,0 +1,82 @@
+# =============================================================================
+# NetworkPolicy — Isolate Vault traffic
+# =============================================================================
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vault-network-policy
+  namespace: vault
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vault
+  policyTypes:
+    - Ingress
+    - Egress
+
+  ingress:
+    # Allow traffic from flask-app namespace (Vault Agent sidecar)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: flask-app
+      ports:
+        - protocol: TCP
+          port: 8200
+
+    # Allow Raft replication between Vault pods
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vault
+      ports:
+        - protocol: TCP
+          port: 8201
+
+    # Allow Prometheus metrics scraping
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8200
+
+  egress:
+    # DNS resolution
+    - to: []
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+    # Vault → RDS (database subnets)
+    - to:
+        - ipBlock:
+            cidr: 10.0.201.0/24
+        - ipBlock:
+            cidr: 10.0.202.0/24
+        - ipBlock:
+            cidr: 10.0.203.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+
+    # Vault → AWS KMS (HTTPS via VPC endpoints or internet)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+
+    # Raft replication between Vault pods
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vault
+      ports:
+        - protocol: TCP
+          port: 8201

@@ -1,0 +1,73 @@
+# =============================================================================
+# Shift Left — Secret Scanning (Gitleaks + TruffleHog)
+# =============================================================================
+
+name: Shift Left — Secret Scanning
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly deep scan (Monday 06:00 UTC)
+    - cron: "0 6 * * 1"
+
+jobs:
+  # ─── Gitleaks: Fast regex-based scan ─────────────────────────────────────
+  gitleaks:
+    name: Gitleaks Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Full history for git log scan
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: >-
+            detect
+            --source .
+            --verbose
+            --report-format sarif
+            --report-path gitleaks-report.sarif
+            --config .gitleaks.toml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload SARIF to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gitleaks-report.sarif
+
+  # ─── TruffleHog: Deep scan with live secret verification ─────────────────
+  trufflehog:
+    name: TruffleHog Verified Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog (git history)
+        uses: trufflesecurity/trufflehog@v3
+        with:
+          extra_args: --only-verified --results=verified,unknown
+
+      - name: TruffleHog (filesystem scan for .env, configs)
+        run: |
+          docker run --rm -v "$PWD:/workspace" \
+            trufflesecurity/trufflehog:latest \
+            filesystem /workspace \
+            --only-verified \
+            --json > trufflehog-results.json 2>&1 || true
+
+          if [ -s trufflehog-results.json ] && [ "$(wc -l < trufflehog-results.json)" -gt 0 ]; then
+            echo "::error::Verified secrets found in filesystem!"
+            cat trufflehog-results.json
+            exit 1
+          else
+            echo "No verified secrets found in filesystem scan."
+          fi

@@ -1,0 +1,112 @@
+# =============================================================================
+# CD Pipeline — Terragrunt plan/apply for infrastructure
+# =============================================================================
+
+name: CD — Infrastructure Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "modules/**"
+      - "environments/**"
+      - ".github/workflows/cd.yaml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "modules/**"
+      - "environments/**"
+
+env:
+  AWS_REGION: eu-central-1
+  TF_VERSION: "1.9.8"
+  TG_VERSION: "0.68.9"
+
+jobs:
+  # ─── Terragrunt Plan ────────────────────────────────────────────────────
+  plan:
+    name: Terragrunt Plan
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    strategy:
+      matrix:
+        module: [vpc, kms, eks, rds, irsa, vault-ha, vault-config, secrets-manager]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Setup Terragrunt
+        run: |
+          wget -q https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
+          chmod +x terragrunt_linux_amd64
+          sudo mv terragrunt_linux_amd64 /usr/local/bin/terragrunt
+
+      - name: Terragrunt Plan — ${{ matrix.module }}
+        working-directory: environments/dev/${{ matrix.module }}
+        run: |
+          terragrunt plan -no-color -out=tfplan 2>&1 | tee plan-output.txt
+
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const output = fs.readFileSync(
+              'environments/dev/${{ matrix.module }}/plan-output.txt', 'utf8'
+            ).slice(-3000);  // Last 3000 chars to stay under limit
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `### 📋 Terraform Plan — \`${{ matrix.module }}\`\n\`\`\`\n${output}\n\`\`\``
+            });
+
+  # ─── Terragrunt Apply (main branch only) ────────────────────────────────
+  apply:
+    name: Terragrunt Apply (all modules)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      id-token: write
+      contents: read
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Setup Terragrunt
+        run: |
+          wget -q https://github.com/gruntwork-io/terragrunt/releases/download/v${{ env.TG_VERSION }}/terragrunt_linux_amd64
+          chmod +x terragrunt_linux_amd64
+          sudo mv terragrunt_linux_amd64 /usr/local/bin/terragrunt
+
+      - name: Terragrunt Apply All
+        working-directory: environments/dev
+        run: |
+          terragrunt run-all apply --terragrunt-non-interactive -no-color

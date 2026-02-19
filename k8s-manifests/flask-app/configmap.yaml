@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flask-app-config
+  namespace: flask-app
+data:
+  rds_host: "diploma-secrets-postgres.xxxxxxxxxxxx.eu-central-1.rds.amazonaws.com"

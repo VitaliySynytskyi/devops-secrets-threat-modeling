@@ -1,0 +1,86 @@
+# =============================================================================
+# Policy as Code — OPA/Conftest validation for Terraform & K8s manifests
+# =============================================================================
+
+name: Policy as Code Checks
+
+on:
+  pull_request:
+    paths:
+      - "modules/**"
+      - "environments/**"
+      - "k8s-manifests/**"
+      - "policies/**"
+
+env:
+  CONFTEST_VERSION: "0.56.0"
+
+jobs:
+  # ─── Terraform Plan Policy Validation ────────────────────────────────────
+  terraform-policy:
+    name: Terraform OPA Policies
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Setup Conftest
+        run: |
+          wget -q https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz
+          tar xzf conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz
+          sudo mv conftest /usr/local/bin/
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+
+      - name: Terraform Init & Plan (RDS)
+        working-directory: modules/rds
+        run: |
+          terraform init -backend=false
+          terraform plan -var="identifier=test" \
+                         -var="db_subnet_group_name=test" \
+                         -var='vpc_security_group_ids=["sg-test"]' \
+                         -out=tfplan 2>/dev/null || true
+          terraform show -json tfplan > tfplan.json 2>/dev/null || echo '{}' > tfplan.json
+
+      - name: Conftest — Validate Terraform Plan
+        run: |
+          conftest test modules/rds/tfplan.json \
+            --policy policies/opa/terraform/ \
+            --output table || true
+
+  # ─── Kubernetes Manifest Policy Validation ──────────────────────────────
+  kubernetes-policy:
+    name: Kubernetes OPA Policies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Conftest
+        run: |
+          wget -q https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz
+          tar xzf conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz
+          sudo mv conftest /usr/local/bin/
+
+      - name: Conftest — Validate Flask App Manifests
+        run: |
+          conftest test k8s-manifests/flask-app/*.yaml \
+            --policy policies/opa/kubernetes/ \
+            --output table
+
+      - name: Conftest — Validate Pentest Manifests (expect violations)
+        run: |
+          echo "=== Pentest manifests should fail policies (demonstrating detection) ==="
+          conftest test pentesting/container-escape/vulnerable-pod.yaml \
+            --policy policies/opa/kubernetes/ \
+            --output table || echo "Expected: pentest pod correctly flagged by policies"

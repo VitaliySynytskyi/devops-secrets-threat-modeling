@@ -1,0 +1,91 @@
+# ==========================
+# Terraform / Terragrunt
+# ==========================
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+backend.tf
+provider.tf
+.terragrunt-cache/
+
+# ==========================
+# Secrets & credentials
+# ==========================
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.jks
+.env
+.env.*
+!.env.example
+secrets.yaml
+secrets.yml
+**/vault-token
+**/.vault-token
+
+# ==========================
+# AWS
+# ==========================
+.aws/credentials
+.aws/config
+
+# ==========================
+# Python
+# ==========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+*.whl
+
+# ==========================
+# Lambda packages
+# ==========================
+modules/secrets-manager/lambda/package/
+
+# ==========================
+# IDE
+# ==========================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ==========================
+# OS
+# ==========================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==========================
+# Benchmark results (track selectively)
+# ==========================
+benchmarks/results/*.json
+benchmarks/results/*.csv
+!benchmarks/results/.gitkeep
+
+# ==========================
+# Docker
+# ==========================
+*.tar

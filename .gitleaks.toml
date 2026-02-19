@@ -1,0 +1,35 @@
+title = "Diploma project — secret scanning config"
+
+[extend]
+useDefault = true
+
+# ──────────────────────────────────────────────
+# Custom rules
+# ──────────────────────────────────────────────
+
+[[rules]]
+id = "terraform-state-secret"
+description = "Potential secrets in Terraform state files"
+regex = '''(?i)(password|secret|token|key)\s*=\s*"[^"]{8,}"'''
+path = '''\.tfstate$'''
+tags = ["terraform"]
+
+[[rules]]
+id = "env-file-secret"
+description = "Potential secrets in .env files"
+regex = '''(?i)(PASSWORD|SECRET|TOKEN|API_KEY|DB_PASS)\s*=\s*\S{8,}'''
+path = '''\.env'''
+tags = ["env"]
+
+# ──────────────────────────────────────────────
+# Allowlist — paths that should never be scanned
+# ──────────────────────────────────────────────
+[allowlist]
+paths = [
+    '''\.terraform/''',
+    '''\.terragrunt-cache/''',
+    '''node_modules/''',
+    '''vendor/''',
+    '''\.venv/''',
+    '''benchmarks/results/''',
+]

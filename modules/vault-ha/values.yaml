@@ -1,0 +1,107 @@
+# =============================================================================
+# Vault Helm Chart — values.yaml (templated by Terraform)
+# =============================================================================
+
+global:
+  enabled: true
+  tlsDisable: false
+
+# ─── Injector (Mutating Admission Webhook) ───────────────────────────────
+injector:
+  enabled: true
+  replicas: 2
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "50m"
+    limits:
+      memory: "128Mi"
+      cpu: "250m"
+
+# ─── Vault Server ────────────────────────────────────────────────────────
+server:
+  image:
+    repository: hashicorp/vault
+    tag: "${vault_image_tag}"
+
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "250m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+
+  # ── HA with Raft Integrated Storage ──────────────────────────────────
+  ha:
+    enabled: true
+    replicas: ${replicas}
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+
+        listener "tcp" {
+          tls_disable     = 0
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file   = "/vault/userconfig/vault-tls/tls.crt"
+          tls_key_file    = "/vault/userconfig/vault-tls/tls.key"
+          tls_client_ca_file = "/vault/userconfig/vault-tls/ca.crt"
+        }
+
+        storage "raft" {
+          path = "/vault/data"
+          %{ for i in range(replicas) }
+          retry_join {
+            leader_api_addr     = "https://vault-${i}.vault-internal:8200"
+            leader_ca_cert_file = "/vault/userconfig/vault-tls/ca.crt"
+          }
+          %{ endfor }
+        }
+
+        seal "awskms" {
+          region     = "${region}"
+          kms_key_id = "${kms_key_id}"
+        }
+
+        service_registration "kubernetes" {}
+
+        telemetry {
+          prometheus_retention_time = "30s"
+          disable_hostname         = true
+        }
+
+  # ── Persistent Volume for Raft data ──────────────────────────────────
+  dataStorage:
+    enabled: true
+    size: ${storage_size}
+    storageClass: ${storage_class}
+
+  # ── TLS from Kubernetes Secret ───────────────────────────────────────
+  volumes:
+    - name: vault-tls
+      secret:
+        secretName: vault-tls
+
+  volumeMounts:
+    - name: vault-tls
+      mountPath: /vault/userconfig/vault-tls
+      readOnly: true
+
+  # ── IRSA annotation for AWS KMS access ──────────────────────────────
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: "${vault_irsa_role_arn}"
+
+  # ── Audit storage ───────────────────────────────────────────────────
+  auditStorage:
+    enabled: true
+    size: 5Gi
+
+# ─── Vault UI ────────────────────────────────────────────────────────────
+ui:
+  enabled: true
+  serviceType: "ClusterIP"

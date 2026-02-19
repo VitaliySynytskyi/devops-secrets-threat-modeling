@@ -1,0 +1,125 @@
+# =============================================================================
+# kube-prometheus-stack Helm values — monitoring for the diploma testbed
+# =============================================================================
+
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+
+    # Vault metrics scraping
+    additionalScrapeConfigs:
+      - job_name: "vault"
+        metrics_path: "/v1/sys/metrics"
+        params:
+          format: ["prometheus"]
+        scheme: https
+        tls_config:
+          insecure_skip_verify: true
+        bearer_token: "${VAULT_METRICS_TOKEN}"
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - vault
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            regex: vault
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_port]
+            regex: "8200"
+            action: keep
+
+      # Flask app metrics
+      - job_name: "flask-app"
+        metrics_path: "/metrics"
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - flask-app
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: flask-app
+            action: keep
+
+    # Retention for benchmark data
+    retention: 15d
+    retentionSize: 10GB
+
+    # Resource limits
+    resources:
+      requests:
+        memory: "512Mi"
+        cpu: "250m"
+      limits:
+        memory: "1Gi"
+        cpu: "500m"
+
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 20Gi
+
+# ─── Grafana ────────────────────────────────────────────────────────────
+grafana:
+  enabled: true
+
+  adminPassword: "changeme-in-production"
+
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: "default"
+          orgId: 1
+          folder: "Diploma"
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/default
+
+  # Import public dashboards
+  dashboards:
+    default:
+      # Vault dashboard
+      vault:
+        gnetId: 12904
+        revision: 2
+        datasource: Prometheus
+
+      # Kubernetes cluster overview
+      k8s-cluster:
+        gnetId: 315
+        revision: 3
+        datasource: Prometheus
+
+      # Pod resource usage
+      k8s-pods:
+        gnetId: 6879
+        revision: 1
+        datasource: Prometheus
+
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+      cpu: "250m"
+
+# ─── Alertmanager (minimal for dev) ─────────────────────────────────────
+alertmanager:
+  enabled: false
+
+# ─── Node Exporter ──────────────────────────────────────────────────────
+nodeExporter:
+  enabled: true
+
+# ─── kube-state-metrics ─────────────────────────────────────────────────
+kubeStateMetrics:
+  enabled: true
